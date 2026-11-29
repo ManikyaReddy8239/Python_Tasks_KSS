@@ -1,0 +1,16 @@
+#Student Attendance Record 
+#A teacher wants to store student attendance in a file named attendance.txt. Write a 
+#Python program that takes a student name as input and appends it to the file. Then 
+#display the contents of the file.
+
+student_name=str(input("Enter the student name:"))
+student_mark=int(input("Enter the student marks:"))
+file=open("attendance.txt","a")
+file.write(student_name +"\n")
+file.write(str(student_mark) +"\n")
+file.close()
+file=open("attendance.txt","r")
+data=file.read()
+print("\nStudent Attendance records:")
+print(data)
+file.close()
