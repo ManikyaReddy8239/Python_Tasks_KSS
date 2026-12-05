@@ -1,213 +1,154 @@
-# ------------------------------------------------------------
+# ============================================================
 # HOUSE PRICE PREDICTION USING SEVEN MACHINE LEARNING ALGORITHMS
-# Dataset: kc_house_data.xlsx
-# Target column: price
-# ------------------------------------------------------------
+# Dataset : kc_house_data.csv  (King County house sales)
+# Target  : price
+# ============================================================
 
 # Importing required libraries
-import pandas as pd
-import numpy as np
+import numpy as np                  # For numerical operations
+import pandas as pd                 # For handling datasets
 
+# Loading dataset
+# (If your file is Excel, use: pd.read_excel("kc_house_data.xlsx"))
+dataset = pd.read_csv("kc_house_data.csv")   # Read CSV file
+print(dataset.head())                        # Display first 5 rows
+
+# ------------------------------------------------------------
+# Data Preprocessing
+# ------------------------------------------------------------
+# Remove rows that have missing values
+dataset = dataset.dropna()
+
+# date looks like "20141013T000000" -> take only the year of sale
+dataset['sale_year'] = dataset['date'].str[:4].astype(int)
+
+# House age at the time of sale (newer houses are usually worth more)
+dataset['house_age'] = dataset['sale_year'] - dataset['yr_built']
+
+# 1 if the house was ever renovated, otherwise 0
+dataset['renovated'] = (dataset['yr_renovated'] > 0).astype(int)
+
+# Drop columns that do not help the model:
+# id      -> just a label, no pattern
+# date    -> replaced by sale_year
+# zipcode -> it is a code, not a real number (98178 is not "bigger" than 98125)
+dataset = dataset.drop(['id', 'date', 'zipcode', 'yr_built', 'yr_renovated'], axis=1)
+
+# Selecting features (X) and target (y)
+X = dataset.drop('price', axis=1).values    # Everything except price
+y = dataset['price'].values                 # Price we want to predict
+
+# Display shape of data
+print('-'*80)
+print(f'Shape of X is {X.shape}\nShape of y is {y.shape}')
+
+# Splitting dataset into training and testing sets
 from sklearn.model_selection import train_test_split
-from sklearn.compose import ColumnTransformer
-from sklearn.preprocessing import StandardScaler, OneHotEncoder
-from sklearn.impute import SimpleImputer
-from sklearn.pipeline import Pipeline
-
-from sklearn.linear_model import LinearRegression
-from sklearn.tree import DecisionTreeRegressor
-from sklearn.ensemble import (
-    RandomForestRegressor,
-    GradientBoostingRegressor,
-    ExtraTreesRegressor
-)
-from sklearn.neighbors import KNeighborsRegressor
-from sklearn.svm import SVR
-
-from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
-
-
-# ------------------------------------------------------------
-# STEP 1: LOAD THE DATASET
-# ------------------------------------------------------------
-
-# Read the CSV dataset
-df = pd.read_csv("kc_house_data.csv")
-
-print("First five records:")
-print(df.head())
-
-print("\nDataset shape:")
-print(df.shape)
-
-print("\nDataset information:")
-print(df.info())
-
-
-# ------------------------------------------------------------
-# STEP 2: DATA PREPROCESSING
-# ------------------------------------------------------------
-
-# Convert the date column into datetime format
-df["date"] = pd.to_datetime(df["date"], errors="coerce")
-
-# Create useful date-related features
-df["sale_year"] = df["date"].dt.year
-df["sale_month"] = df["date"].dt.month
-
-# Remove the original date and ID columns
-# ID is an identifier and is not a useful house feature
-df = df.drop(columns=["id", "date"])
-
-# Separate input features and target output
-X = df.drop(columns=["price"])
-y = df["price"]
-
-# Treat zipcode as a categorical feature
-X["zipcode"] = X["zipcode"].astype(str)
-
-# Identify numerical and categorical columns
-numeric_features = X.select_dtypes(include=["int64", "float64"]).columns
-categorical_features = X.select_dtypes(include=["object","str"]).columns
-
-# Numerical preprocessing: fill missing values and scale features
-numeric_transformer = Pipeline(steps=[
-    ("imputer", SimpleImputer(strategy="median")),
-    ("scaler", StandardScaler())
-])
-
-# Categorical preprocessing: fill missing values and encode categories
-categorical_transformer = Pipeline(steps=[
-    ("imputer", SimpleImputer(strategy="most_frequent")),
-    ("encoder", OneHotEncoder(handle_unknown="ignore"))
-])
-
-# Apply the appropriate preprocessing to each column type
-preprocessor = ColumnTransformer(transformers=[
-    ("num", numeric_transformer, numeric_features),
-    ("cat", categorical_transformer, categorical_features)
-])
-
-
-# ------------------------------------------------------------
-# STEP 3: SPLIT THE DATASET INTO TRAINING AND TESTING DATA
-# ------------------------------------------------------------
-
-# 80% data for training and 20% data for testing
 X_train, X_test, y_train, y_test = train_test_split(
-    X, y, test_size=0.2, random_state=42
+    X, y, test_size=0.2, random_state=0
 )
 
-print("\nTraining records:", len(X_train))
-print("Testing records:", len(X_test))
+print('-'*80)
+print(f"Length of X_train: {len(X_train)}\nLength of X_test: {len(X_test)}")
+print(f"Length of y_train: {len(y_train)}\nLength of y_test: {len(y_test)}")
 
+# -----------------------------
+# Feature Scaling
+# -----------------------------
+# sqft_lot (e.g. 50000) is much bigger than bedrooms (e.g. 3).
+# Scaling brings all columns to the same range: Mean = 0, Std = 1
+from sklearn.preprocessing import StandardScaler
+sc = StandardScaler()
 
-# ------------------------------------------------------------
-# STEP 4: CREATE SEVEN REGRESSION MODELS
-# ------------------------------------------------------------
-
-models = {
-    "Linear Regression": LinearRegression(),
-
-    "Decision Tree Regressor": DecisionTreeRegressor(
-        random_state=42
-    ),
-
-    "Random Forest Regressor": RandomForestRegressor(
-        n_estimators=100,
-        random_state=42,
-        n_jobs=-1
-    ),
-
-    "KNN Regressor": KNeighborsRegressor(
-        n_neighbors=5
-    ),
-
-    "Support Vector Regression": SVR(
-        kernel="rbf"
-    ),
-
-    "Gradient Boosting Regressor": GradientBoostingRegressor(
-        random_state=42
-    ),
-
-    "Extra Trees Regressor": ExtraTreesRegressor(
-        n_estimators=100,
-        random_state=42,
-        n_jobs=-1
-    )
-}
-
+X_train = sc.fit_transform(X_train)   # Learn mean/std from training data and scale it
+X_test = sc.transform(X_test)         # Only scale test data (do NOT fit again)
 
 # ------------------------------------------------------------
-# STEP 5: TRAIN, PREDICT AND EVALUATE EACH MODEL
+# Metrics used to check how good each model is
 # ------------------------------------------------------------
+# R2 Score : 1.0 = perfect, 0 = very bad (higher is better)
+# MAE      : average error in price (lower is better)
+# RMSE     : like MAE but punishes big mistakes more (lower is better)
+from sklearn.metrics import r2_score, mean_absolute_error, mean_squared_error
 
-results = []
+results = {}   # To store the score of every model for the final comparison
 
-for model_name, model in models.items():
-
-    print("\n--------------------------------------")
-    print("Algorithm:", model_name)
-
-    # Create a complete pipeline for preprocessing and modelling
-    pipeline = Pipeline(steps=[
-        ("preprocessing", preprocessor),
-        ("model", model)
-    ])
-
-    # Train the model
-    pipeline.fit(X_train, y_train)
-
-    # Predict house prices using test inputs
-    y_pred = pipeline.predict(X_test)
-
-    # Calculate evaluation metrics
+def evaluate(name, model):
+    model.fit(X_train, y_train)          # Train model
+    y_pred = model.predict(X_test)       # Predict test data
+    r2 = r2_score(y_test, y_pred)
     mae = mean_absolute_error(y_test, y_pred)
     rmse = np.sqrt(mean_squared_error(y_test, y_pred))
-    r2 = r2_score(y_test, y_pred)
+    results[name] = r2
+    print('\n' + '-'*20 + name + '-'*20)
+    print(model)
+    print(f"R2 Score : {r2:.2%}")
+    print(f"MAE      : {mae:,.0f}")
+    print(f"RMSE     : {rmse:,.0f}")
 
-    print("R2 Score:", round(r2, 4))
-    print("MAE:", round(mae, 2))
-    print("RMSE:", round(rmse, 2))
+# ============================================================
+# 1. Support Vector Regression (SVR)
+# ============================================================
+# Regression version of SVM. It fits a line/curve that keeps
+# most data points within a small margin.
+# House prices are very large numbers (hundreds of thousands),
+# so we use a big C value (C = how strictly the model must fit).
+from sklearn.svm import SVR
+evaluate("1. Support Vector Regression", SVR(C=1_000_000))
 
-    results.append({
-        "Algorithm": model_name,
-        "R2 Score": r2,
-        "MAE": mae,
-        "RMSE": rmse
-    })
+# ============================================================
+# 2. Linear Regression
+# ============================================================
+# Draws the best straight line:
+# Price = a*Feature1 + b*Feature2 + ... + c
+from sklearn.linear_model import LinearRegression
+evaluate("2. Linear Regression", LinearRegression())
 
+# ============================================================
+# 3. K-Nearest Neighbors Regressor
+# ============================================================
+# Finds the 5 most similar houses and averages their prices.
+from sklearn.neighbors import KNeighborsRegressor
+evaluate("3. K-Nearest Neighbors", KNeighborsRegressor())
+
+# ============================================================
+# 4. Decision Tree Regressor
+# ============================================================
+# Splits data into branches like a flowchart and gives an
+# average price at the end of each branch.
+from sklearn.tree import DecisionTreeRegressor
+evaluate("4. Decision Tree", DecisionTreeRegressor(random_state=0))
+
+# ============================================================
+# 5. Random Forest Regressor
+# ============================================================
+# Builds many decision trees and averages their answers.
+from sklearn.ensemble import RandomForestRegressor
+evaluate("5. Random Forest", RandomForestRegressor(random_state=0))
+
+# ============================================================
+# 6. Gradient Boosting Regressor
+# ============================================================
+# Builds trees one after another. Each new tree fixes the
+# mistakes of the previous tree.
+from sklearn.ensemble import GradientBoostingRegressor
+evaluate("6. Gradient Boosting", GradientBoostingRegressor(random_state=0))
+
+# ============================================================
+# 7. Ridge Regression
+# ============================================================
+# Linear Regression with a penalty on big coefficients,
+# which keeps the model simple and stable.
+from sklearn.linear_model import Ridge
+evaluate("7. Ridge Regression", Ridge())
 
 # ------------------------------------------------------------
-# STEP 6: COMPARE ALL SEVEN ALGORITHMS
+# Final comparison
 # ------------------------------------------------------------
-
-results_df = pd.DataFrame(results)
-
-# Higher R2 is better; lower MAE and RMSE are better
-results_df = results_df.sort_values(
-    by="R2 Score",
-    ascending=False
-)
-
-print("\n======================================")
-print("ALGORITHM COMPARISON")
-print("======================================")
-print(results_df.to_string(index=False))
-
-# Save the comparison results
-results_df.to_csv("algorithm_comparison.csv", index=False)
-
-
-# ------------------------------------------------------------
-# STEP 7: DISPLAY THE BEST MODEL
-# ------------------------------------------------------------
-
-best_model_name = results_df.iloc[0]["Algorithm"]
-
-print("\nBest-performing algorithm based on R2 Score:")
-print(best_model_name)
-
-print("\nComparison results saved as algorithm_comparison.csv")
-print("\nHouse Price Prediction project completed successfully.")
+print('\n' + '='*60)
+print("FINAL COMPARISON (R2 Score, higher is better)")
+print('='*60)
+for name, score in sorted(results.items(), key=lambda x: x[1], reverse=True):
+    print(f"{name:35s} {score:.2%}")
+best = max(results, key=results.get)
+print(f"\nBest model: {best}")
